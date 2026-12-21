@@ -11,6 +11,8 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Default program for exec:java; override with -Dexec.mainClass=... -->
+        <exec.mainClass>com.jdbcpractice.injection.SqlInjectionDemo</exec.mainClass>
     </properties>
 
     <dependencies>
@@ -19,6 +21,18 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <version>42.7.7</version>
+        </dependency>
+        <!-- Connection pool used in the pooling benchmark. -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <version>7.1.0</version>
+        </dependency>
+        <!-- Prints HikariCP's SLF4J log lines (pool start and shutdown) to stderr. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>2.0.20</version>
         </dependency>
     </dependencies>
 
@@ -34,9 +48,6 @@
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.6.4</version>
-                <configuration>
-                    <mainClass>com.jdbcpractice.injection.SqlInjectionDemo</mainClass>
-                </configuration>
             </plugin>
         </plugins>
     </build>
