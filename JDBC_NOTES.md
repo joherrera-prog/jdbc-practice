@@ -47,3 +47,64 @@ The SQL text is fixed (`WHERE full_name = ?`) and is sent separately from the va
 - Never build SQL by concatenating user input.
 - Use `PreparedStatement` for any query with values.
 - Close `Connection`, `Statement` and `ResultSet` with try-with-resources.
+
+## Connection pooling
+
+### Experiment
+
+`PoolingBenchmark` starts N threads at the same moment (a `CountDownLatch`). Each thread borrows a
+connection, runs `SELECT pg_sleep(1)` once and closes it. The same workload runs twice:
+
+1. `SingleConnectionDataSource`: my own `DataSource` that opens one physical connection and returns it
+   on every `getConnection()`. It hands out a proxy whose `close()` does nothing, otherwise the first
+   thread that closes it would break every other thread.
+2. HikariCP with `maximumPoolSize = minimumIdle = POOL_SIZE`.
+
+```bash
+set -a; source .env; set +a
+./mvnw -q compile exec:java -Dexec.mainClass=com.jdbcpractice.pooling.PoolingBenchmark -Dexec.args="20 10"
+```
+
+### Results (PostgreSQL 17 in Docker, local machine, 2026-12-21)
+
+| Threads | Data source | Connections | Total time | Expected |
+|---|---|---|---|---|
+| 20 | Single shared connection | 1 | 20.18 s | 20 × 1 s |
+| 20 | HikariCP, pool warmed up | 10 | 2.02 s | 2 waves × 1 s |
+| 20 | HikariCP, pool warmed up | 20 | 1.01 s | 1 wave × 1 s |
+| 20 | HikariCP, pool still filling (first version of the benchmark) | 10 | 2.38 s | — |
+| 20 | HikariCP, pool still filling (first version of the benchmark) | 20 | 1.88 s | — |
+
+### Why the results differ
+
+- **One connection serializes everything.** A JDBC connection runs one statement at a time, so 20
+  threads queue behind it: total ≈ threads × query time, no matter how many threads there are.
+- **A pool runs up to `POOL_SIZE` statements in parallel.** Total ≈ ⌈threads / pool size⌉ × query time.
+  Threads beyond the pool size wait for a connection to be returned (`close()` returns it to the pool).
+- **Opening a connection is expensive.** Each one needs a TCP connection, authentication and a new
+  PostgreSQL backend process. In the first version Hikari was still opening its idle connections in the
+  background while the timing ran; that added about 0.4–0.9 s. Waiting for a full pool
+  (`awaitFullPool`) removed it. That cost is exactly what a pool saves on every request.
+- **The shared connection is not fair.** With one connection the "fastest" thread varied between 4 s
+  and 19 s across runs: the driver's internal lock does not serve threads in arrival order, and a
+  thread's `close()` can wait behind other threads' queries.
+
+### Pooling: why, advantages and disadvantages
+
+**Why.** Opening a physical connection per request is slow and unbounded; sharing one connection
+removes the opening cost but serializes all work. A pool keeps a bounded set of open connections and
+lends them out.
+
+**Advantages**
+- Reuses connections, so requests skip TCP, authentication and backend start-up.
+- Allows real parallelism up to the pool size.
+- Caps the load on the database (`max_connections`) instead of opening one connection per thread.
+- Adds operational features: connection validation, timeouts, leak detection and metrics.
+
+**Disadvantages**
+- Sizing matters: too small and threads wait (`connectionTimeout`); too large and the database is
+  overloaded by processes and context switches. Bigger is not faster once the database is the bottleneck.
+- Idle connections hold memory on both sides even when there is no traffic.
+- Session state (transaction isolation, `search_path`, temporary tables) can leak between borrowers
+  if code changes it and does not reset it.
+- One more dependency and configuration surface; a connection not closed is a leak that empties the pool.

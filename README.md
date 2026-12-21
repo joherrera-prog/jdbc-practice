@@ -23,9 +23,22 @@ set -a; source .env; set +a   # export the variables in .env to this shell
 ./mvnw -q compile exec:java
 ```
 
+## Run the connection pooling benchmark
+
+```bash
+set -a; source .env; set +a
+./mvnw -q compile exec:java -Dexec.mainClass=com.jdbcpractice.pooling.PoolingBenchmark -Dexec.args="20 10"
+```
+
+Arguments: number of threads and HikariCP pool size (defaults: 20 and 10). Each thread runs
+`SELECT pg_sleep(1)` once; the program prints the total time with a single shared connection and
+with the pool. Results and analysis are in `JDBC_NOTES.md`.
+
 ## Project structure
 
 ```text
 src/main/java/com/jdbcpractice/injection/SqlInjectionDemo.java
+src/main/java/com/jdbcpractice/pooling/SingleConnectionDataSource.java
+src/main/java/com/jdbcpractice/pooling/PoolingBenchmark.java
 JDBC_NOTES.md   # findings and comparisons
 ```
